@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { RefreshCcw, Plus, X, Trash2, Edit, FileText, Search, ChevronRight, AlertCircle, ListPlus, DownloadCloud } from "lucide-react";
+import { RefreshCcw, Plus, X, Trash2, Edit, FileText, Search, ChevronRight, AlertCircle, ListPlus, DownloadCloud, UploadCloud, FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import toast from "react-hot-toast";
 import DataTable from "@/app/components/DataTable";
+import ExcelImportPreviewModal from "@/app/components/quotations/ExcelImportPreviewModal";
 
 const STATUS_STYLES = {
   draft: "bg-amber-100 text-amber-700 border border-amber-200",
@@ -145,6 +146,13 @@ export default function NewQuotationPage() {
 
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // Excel Bulk Import States
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [uploadingExcel, setUploadingExcel] = useState(false);
+  const [previewData, setPreviewData] = useState(null);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const fileInputRef = useRef(null);
 
   function showToast(message, type = "success") {
     if (type === "error") {
@@ -405,6 +413,109 @@ This is a computer-generated document and hence no signature is required.
     }));
   }
 
+  // Excel Bulk Import Handlers
+  async function handleDownloadTemplate() {
+    try {
+      setDownloadingTemplate(true);
+      toast.loading("Generating Excel template with all Zoho Books items...", { id: "excel-template" });
+      const res = await fetch("/api/quotations/excel/template");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to download template");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "QuoteFlow_Quotation_Items_Template.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success("Excel template downloaded!", { id: "excel-template" });
+    } catch (err) {
+      console.error("Template download error:", err);
+      toast.error(err.message || "Failed to download template", { id: "excel-template" });
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  }
+
+  async function handleFileSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Reset input value so re-uploading the same file works
+    e.target.value = "";
+
+    if (!file.name.toLowerCase().endsWith(".xlsx")) {
+      toast.error("Please upload an Excel (.xlsx) file.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      setUploadingExcel(true);
+      toast.loading("Reading and validating Excel file...", { id: "excel-upload" });
+
+      const res = await fetch("/api/quotations/excel/parse", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to parse Excel file");
+      }
+
+      toast.success(`Parsed ${data.summary.totalRows} items successfully!`, { id: "excel-upload" });
+      setPreviewData(data);
+      setIsPreviewOpen(true);
+    } catch (err) {
+      console.error("Excel parse error:", err);
+      toast.error(err.message || "Failed to parse Excel file", { id: "excel-upload" });
+    } finally {
+      setUploadingExcel(false);
+    }
+  }
+
+  function handleConfirmImport(validatedItems) {
+    if (!validatedItems || validatedItems.length === 0) return;
+
+    const newItems = validatedItems.map((item) => ({
+      item_id: item.item_id || "",
+      name: item.name || "",
+      description: item.description || "",
+      quantity: Number(item.quantity) || 1,
+      rate: Number(item.rate) || 0,
+      tax_id: item.tax_id || form.default_tax_id || "",
+    }));
+
+    setForm((prev) => {
+      // If current line_items only has 1 blank row with 0 rate, replace it
+      const isOnlyBlankRow =
+        prev.line_items.length === 1 &&
+        !prev.line_items[0].item_id &&
+        !prev.line_items[0].name &&
+        Number(prev.line_items[0].rate) === 0;
+
+      const updatedLineItems = isOnlyBlankRow
+        ? newItems
+        : [...prev.line_items, ...newItems];
+
+      return {
+        ...prev,
+        line_items: updatedLineItems,
+      };
+    });
+
+    setIsPreviewOpen(false);
+    setPreviewData(null);
+    toast.success(`Imported ${newItems.length} items into quotation!`);
+  }
+
   // Computed totals
   const subTotal = form.line_items.reduce((acc, item) => acc + item.quantity * item.rate, 0);
   const discountVal = parseFloat(form.discount_value) || 0;
@@ -651,6 +762,53 @@ This is a computer-generated document and hence no signature is required.
                 <div className="md:col-span-3"></div>
               </div>
 
+              {/* Quotation Items Header & Excel Bulk Actions */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-800 flex items-center gap-2">
+                    Quotation Items
+                    <span className="text-xs font-normal text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                      {form.line_items.length} {form.line_items.length === 1 ? "item" : "items"}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Add items manually below or use Excel to import in bulk
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    disabled={downloadingTemplate}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-xs disabled:opacity-60 cursor-pointer"
+                    title="Download Excel template containing all Zoho Books items"
+                  >
+                    <DownloadCloud size={14} className={downloadingTemplate ? "animate-bounce text-blue-600" : "text-gray-500"} />
+                    {downloadingTemplate ? "Generating..." : "Download Excel Template"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingExcel}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 active:scale-[0.98] transition-all shadow-xs disabled:opacity-60 cursor-pointer"
+                    title="Upload completed Excel template to import multiple items"
+                  >
+                    <UploadCloud size={14} className={uploadingExcel ? "animate-spin" : ""} />
+                    {uploadingExcel ? "Reading Excel..." : "Import Excel File"}
+                  </button>
+
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileSelected}
+                    accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    className="hidden"
+                  />
+                </div>
+              </div>
+
               <div className="mb-6 bg-white border border-gray-200 rounded-lg shadow-sm overflow-visible">
                 <table className="w-full text-left">
                   <thead className="bg-gray-50 border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wider">
@@ -759,9 +917,17 @@ This is a computer-generated document and hence no signature is required.
                     })}
                   </tbody>
                 </table>
-                <div className="bg-gray-50 px-5 py-3 border-t border-gray-200">
+                <div className="bg-gray-50 px-5 py-3 border-t border-gray-200 flex items-center justify-between">
                   <button onClick={addRow} className="text-blue-600 hover:text-blue-800 hover:underline text-sm flex items-center font-medium transition-colors">
                     <Plus size={15} className="mr-1" /> Add New Row
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-xs text-gray-500 hover:text-blue-600 flex items-center gap-1.5 font-medium transition-colors cursor-pointer"
+                  >
+                    <FileSpreadsheet size={13} className="text-gray-400" />
+                    Or import items from Excel
                   </button>
                 </div>
               </div>
@@ -877,6 +1043,19 @@ This is a computer-generated document and hence no signature is required.
                 PDF Template: <span className="font-medium text-gray-800">Truflow Final</span> <a href="#" className="text-blue-600 hover:underline">Change</a>
               </div>
             </div>
+
+            {/* Excel Bulk Import Preview Modal */}
+            <ExcelImportPreviewModal
+              isOpen={isPreviewOpen}
+              onClose={() => {
+                setIsPreviewOpen(false);
+                setPreviewData(null);
+              }}
+              data={previewData}
+              currencyCode={form.currency_code || "INR"}
+              onConfirmImport={handleConfirmImport}
+              onReupload={() => fileInputRef.current?.click()}
+            />
 
           </div>
         </div>
