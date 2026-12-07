@@ -11,8 +11,10 @@ export async function GET(req) {
     const page = parseInt(searchParams.get('page')) || 1;
     const limit = parseInt(searchParams.get('limit')) || 20;
     const search = searchParams.get('search') || '';
+    const status = searchParams.get('status') || undefined;
+    const excludeInactive = searchParams.get('excludeInactive') === 'true';
     
-    const result = await getItemsFromDB({ page, limit, search });
+    const result = await getItemsFromDB({ page, limit, search, status, excludeInactive });
     return NextResponse.json(result);
   } catch (error) {
     if (error.message?.includes("Forbidden") || error.message?.includes("Unauthorized")) {

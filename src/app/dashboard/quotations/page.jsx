@@ -197,9 +197,9 @@ export default function QuotationsPage() {
   });
 
   const { data: itemsData } = useQuery({
-    queryKey: ['items-all'],
+    queryKey: ['items-all', 'active'],
     queryFn: async () => {
-      const res = await fetch(`/api/zoho/items?limit=5000`);
+      const res = await fetch(`/api/zoho/items?limit=5000&excludeInactive=true`);
       if (!res.ok) throw new Error("Failed to fetch items");
       const json = await res.json();
       return json.data ? json.data : json;
@@ -221,7 +221,10 @@ export default function QuotationsPage() {
   const quotes = queryData?.data || [];
   const customers = customersData?.data || [];
   const users = usersData || [];
-  const items = itemsData || [];
+  const items = (itemsData || []).filter((item) => {
+    const status = String(item.status || item.rawZohoData?.status || "").toLowerCase();
+    return status !== "inactive";
+  });
   const taxes = taxesData || [];
   const pagination = queryData?.pagination || { total: 0, page: 1, limit: 20 };
 

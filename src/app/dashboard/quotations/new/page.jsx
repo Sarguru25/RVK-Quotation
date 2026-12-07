@@ -192,9 +192,9 @@ export default function NewQuotationPage() {
   });
 
   const { data: itemsData } = useQuery({
-    queryKey: ['items-all'],
+    queryKey: ['items-all', 'active'],
     queryFn: async () => {
-      const res = await fetch(`/api/zoho/items?limit=5000`);
+      const res = await fetch(`/api/zoho/items?limit=5000&excludeInactive=true`);
       if (!res.ok) throw new Error("Failed to fetch items");
       const json = await res.json();
       return json.data ? json.data : json;
@@ -215,7 +215,10 @@ export default function NewQuotationPage() {
 
   const customers = customersData?.data || [];
   const users = usersData || [];
-  const items = itemsData || [];
+  const items = (itemsData || []).filter((item) => {
+    const status = String(item.status || item.rawZohoData?.status || "").toLowerCase();
+    return status !== "inactive";
+  });
   const taxes = taxesData || [];
 
   const initialFormState = {
@@ -813,7 +816,8 @@ This is a computer-generated document and hence no signature is required.
                 <table className="w-full text-left">
                   <thead className="bg-gray-50 border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wider">
                     <tr>
-                      <th className="px-5 py-3.5 font-medium rounded-tl-lg">Item Details</th>
+                      <th className="px-4 py-3.5 font-medium w-14 text-center rounded-tl-lg">S.No</th>
+                      <th className="px-5 py-3.5 font-medium">Item Details</th>
                       <th className="px-5 py-3.5 font-medium w-32 text-right">Quantity</th>
                       <th className="px-5 py-3.5 font-medium w-40 text-right">Rate</th>
                       <th className="px-5 py-3.5 font-medium w-40 text-right">Tax</th>
@@ -828,6 +832,9 @@ This is a computer-generated document and hence no signature is required.
                       const lineTax = (lineAmount * lineTaxPct) / 100;
                       return (
                         <tr key={index} className="hover:bg-gray-50 transition-colors group">
+                          <td className="px-4 py-3 align-top text-center text-sm font-medium text-gray-500 pt-4">
+                            {index + 1}
+                          </td>
                           <td className="px-5 py-3 align-top">
                             <SearchableSelect
                               options={items.map(zohoItem => {

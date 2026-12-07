@@ -131,22 +131,36 @@ export async function parseAndValidateQuotationExcel(buffer) {
 
   // Detect header row flexibly
   let headerRowNumber = -1;
-  const colMap = { item: 1, qty: 2, rate: 3, tax: 4, amount: 5 };
+  const colMap = { sno: 1, item: 2, zohoDesc: 3, quoteDesc: 4, qty: 5, rate: 6, tax: 7, amount: 8 };
 
   sheet.eachRow((row, rowNumber) => {
     if (headerRowNumber !== -1) return;
-    const textA = extractTextValue(row.getCell(1).value).toLowerCase();
-    const textB = extractTextValue(row.getCell(2).value).toLowerCase();
+    let hasItemHeader = false;
+    let hasQtyHeader = false;
 
-    // The header row specifically has "Item Details" (or "Item") in column 1, and "Quantity" (or "Qty") in column 2
-    const isItemHeader = textA === "item details" || textA === "item" || textA === "items" || textA.startsWith("item detail");
-    const isQtyHeader = textB === "quantity" || textB === "qty" || textB.startsWith("quant");
+    row.eachCell((cell) => {
+      const val = extractTextValue(cell.value).toLowerCase();
+      if (val === "item details" || val === "item" || val === "items" || val.startsWith("item detail")) {
+        hasItemHeader = true;
+      }
+      if (val === "quantity" || val === "qty" || val.startsWith("quant")) {
+        hasQtyHeader = true;
+      }
+    });
 
-    if (isItemHeader && isQtyHeader) {
+    if (hasItemHeader && hasQtyHeader) {
       headerRowNumber = rowNumber;
+      colMap.sno = null;
+      colMap.zohoDesc = null;
+      colMap.quoteDesc = null;
+
       row.eachCell((cell, colIdx) => {
         const val = extractTextValue(cell.value).toLowerCase();
-        if (val.includes("item")) colMap.item = colIdx;
+        if (val === "s.no" || val === "sno" || val === "s no" || val === "#") colMap.sno = colIdx;
+        else if (val.includes("item")) colMap.item = colIdx;
+        else if (val.includes("zoho description")) colMap.zohoDesc = colIdx;
+        else if (val.includes("quotation description") || val.includes("custom description")) colMap.quoteDesc = colIdx;
+        else if (val.includes("description") && !colMap.quoteDesc) colMap.quoteDesc = colIdx;
         else if (val.includes("qty") || val.includes("quantity")) colMap.qty = colIdx;
         else if (val.includes("rate") || val.includes("price")) colMap.rate = colIdx;
         else if (val.includes("tax")) colMap.tax = colIdx;
@@ -183,14 +197,17 @@ export async function parseAndValidateQuotationExcel(buffer) {
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber <= headerRowNumber) return;
 
+    const rawSno = colMap.sno ? extractTextValue(row.getCell(colMap.sno).value) : "";
     const rawItem = extractTextValue(row.getCell(colMap.item).value);
+    const rawZohoDesc = colMap.zohoDesc ? extractTextValue(row.getCell(colMap.zohoDesc).value) : "";
+    const rawQuoteDesc = colMap.quoteDesc ? extractTextValue(row.getCell(colMap.quoteDesc).value) : "";
     const rawQty = extractNumericValue(row.getCell(colMap.qty).value);
     const rawRate = extractNumericValue(row.getCell(colMap.rate).value);
     const rawTax = extractTextValue(row.getCell(colMap.tax).value);
     const excelAmount = extractNumericValue(row.getCell(colMap.amount).value);
 
-    // Skip completely empty rows
-    if (!rawItem && rawQty === null && rawRate === null && !rawTax) {
+    // Skip completely empty rows (ignore S.No and formula-only Zoho Description when Item is empty)
+    if (!rawItem && !rawQuoteDesc && rawQty === null && rawRate === null && !rawTax) {
       return;
     }
 
@@ -205,9 +222,10 @@ export async function parseAndValidateQuotationExcel(buffer) {
       errors.push("Missing Zoho Item ID. Please select an item from the dropdown or include (item_id).");
     } else {
       matchedItem = itemMap.get(extractedId);
+      const itemStatus = String(matchedItem?.status || matchedItem?.rawZohoData?.status || "").toLowerCase();
       if (!matchedItem) {
         errors.push(`Item ID '${extractedId}' was not found in Zoho Books.`);
-      } else if (matchedItem.status === "inactive") {
+      } else if (itemStatus === "inactive") {
         errors.push(`Item '${matchedItem.name}' is marked inactive in Zoho Books.`);
       }
     }
@@ -274,17 +292,24 @@ export async function parseAndValidateQuotationExcel(buffer) {
       ? matchedItem.name
       : (rawItem.replace(/\s*\([a-zA-Z0-9_\-]+\)\s*$/, "") || rawItem || "Unknown Item");
 
-    const itemDescription = matchedItem
-      ? (matchedItem.description || matchedItem.purchase_description || "")
-      : "";
+    const zohoDescription = matchedItem
+      ? (matchedItem.description || matchedItem.rawZohoData?.description || matchedItem.purchase_description || rawZohoDesc || "")
+      : (rawZohoDesc || "");
+    const customDescription = rawQuoteDesc ? rawQuoteDesc.trim() : "";
+    const finalDescription = customDescription || zohoDescription || "";
+    const isCustomDescription = Boolean(customDescription && customDescription !== zohoDescription);
 
     parsedRows.push({
+      sno: rawSno || String(parsedRows.length + 1),
       rowNumber,
       rawItem,
       item_id: extractedId || "",
       name: displayName,
       sku: matchedItem?.sku || "",
-      description: itemDescription,
+      zoho_description: zohoDescription,
+      custom_description: customDescription,
+      description: finalDescription,
+      isCustomDescription,
       quantity: qty,
       rate: rate,
       tax_id: taxId,

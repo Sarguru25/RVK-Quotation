@@ -9,6 +9,7 @@ export async function getItems(options = {}) {
     limit = 50,
     search = '',
     status,
+    excludeInactive = false,
     item_type,
     sortField = 'name',
     sortOrder = 'asc'
@@ -23,7 +24,12 @@ export async function getItems(options = {}) {
     ];
   }
   
-  if (status) query.status = status;
+  if (status) {
+    query.status = status;
+  } else if (excludeInactive) {
+    query.status = { $not: /^inactive$/i };
+    query["rawZohoData.status"] = { $not: /^inactive$/i };
+  }
   if (item_type) query.item_type = item_type;
   
   const skip = (page - 1) * limit;

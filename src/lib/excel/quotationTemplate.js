@@ -12,7 +12,10 @@ export async function generateQuotationItemsTemplate() {
   await dbConnect();
 
   // Fetch all active items from DB, sorted alphabetically by name
-  const items = await Item.find({ status: { $ne: "inactive" } })
+  const items = await Item.find({
+    status: { $not: /^inactive$/i },
+    "rawZohoData.status": { $not: /^inactive$/i },
+  })
     .sort({ name: 1 })
     .lean();
 
@@ -42,6 +45,7 @@ export async function generateQuotationItemsTemplate() {
   wsRef.columns = [
     { header: "Item Name", key: "name", width: 40 },
     { header: "Item ID", key: "item_id", width: 28 },
+    { header: "Description", key: "description", width: 50 },
     { header: "SKU", key: "sku", width: 20 },
     { header: "Rate", key: "rate", width: 15 },
     { header: "Dropdown Option", key: "dropdown", width: 60 },
@@ -55,6 +59,7 @@ export async function generateQuotationItemsTemplate() {
     name: item.name || "",
     // Store item_id explicitly as text to prevent Excel precision loss or scientific notation
     item_id: String(item.zoho_item_id || ""),
+    description: item.description || item.rawZohoData?.description || "",
     sku: item.sku || "",
     rate: Number(item.rate) || 0,
     dropdown: `${(item.name || "Item").trim()} (${String(item.zoho_item_id || "").trim()})`
@@ -77,35 +82,38 @@ export async function generateQuotationItemsTemplate() {
 
   taxOptions.forEach((tax, idx) => {
     const row = wsRef.getRow(idx + 2);
-    row.getCell(6).value = tax.tax_name;
-    row.getCell(7).value = tax.tax_option;
-    row.getCell(8).value = tax.tax_id;
+    row.getCell(7).value = tax.tax_name;
+    row.getCell(8).value = tax.tax_option;
+    row.getCell(9).value = tax.tax_id;
   });
 
   // Total counts for cell references
   const totalItemCount = Math.max(items.length, 1);
   const totalTaxCount = taxOptions.length;
-  const itemValidationFormula = `'Item Reference'!$E$2:$E$${totalItemCount + 1}`;
-  const taxValidationFormula = `'Item Reference'!$G$2:$G$${totalTaxCount + 1}`;
+  const itemValidationFormula = `'Item Reference'!$F$2:$F$${totalItemCount + 1}`;
+  const taxValidationFormula = `'Item Reference'!$H$2:$H$${totalTaxCount + 1}`;
 
   // Register Defined Names (Named Ranges) for broad compatibility
-  wb.definedNames.add(`'Item Reference'!$E$2:$E$${totalItemCount + 1}`, "ZohoItemList");
-  wb.definedNames.add(`'Item Reference'!$G$2:$G$${totalTaxCount + 1}`, "ZohoTaxList");
+  wb.definedNames.add(`'Item Reference'!$F$2:$F$${totalItemCount + 1}`, "ZohoItemList");
+  wb.definedNames.add(`'Item Reference'!$H$2:$H$${totalTaxCount + 1}`, "ZohoTaxList");
 
   // Setup Quotation Items Layout
   wsItems.columns = [
-    { key: "item_details", width: 55 },
-    { key: "quantity", width: 15 },
-    { key: "rate", width: 18 },
-    { key: "tax", width: 26 },
-    { key: "amount", width: 20 }
+    { key: "sno", width: 8 },
+    { key: "item_details", width: 48 },
+    { key: "zoho_description", width: 40 },
+    { key: "quotation_description", width: 42 },
+    { key: "quantity", width: 14 },
+    { key: "rate", width: 16 },
+    { key: "tax", width: 24 },
+    { key: "amount", width: 18 }
   ];
 
   // Row 1: Instruction banner
   wsItems.addRow([
-    "INSTRUCTIONS: Select items from the dropdown in 'Item Details'. Enter Quantity and Rate. Amount calculates automatically. Do not remove the (item_id) in parentheses."
+    "INSTRUCTIONS: Select items from 'Item Details'. 'Zoho Description' auto-fills (read-only). Enter custom text in 'Quotation Description' to override, or leave blank to use Zoho Description. Enter Quantity and Rate. Do not remove (item_id)."
   ]);
-  wsItems.mergeCells("A1:E1");
+  wsItems.mergeCells("A1:H1");
   const banner = wsItems.getCell("A1");
   banner.font = { name: "Arial", size: 9, bold: true, color: { argb: "FF334155" } };
   banner.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
@@ -113,14 +121,24 @@ export async function generateQuotationItemsTemplate() {
   wsItems.getRow(1).height = 24;
 
   // Row 2: Table Header
-  wsItems.addRow(["Item Details", "Quantity", "Rate", "Tax", "Amount"]);
+  wsItems.addRow([
+    "S.No",
+    "Item Details",
+    "Zoho Description",
+    "Quotation Description",
+    "Quantity",
+    "Rate",
+    "Tax",
+    "Amount"
+  ]);
   const headerRow = wsItems.getRow(2);
   headerRow.height = 30;
 
   headerRow.eachCell((cell, colNumber) => {
     cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } }; // Deep Navy Blue
-    cell.alignment = { vertical: "middle", horizontal: colNumber === 1 ? "left" : "right" };
+    const horizontalAlign = colNumber === 1 ? "center" : colNumber <= 4 ? "left" : "right";
+    cell.alignment = { vertical: "middle", horizontal: horizontalAlign };
     cell.border = {
       top: { style: "thin", color: { argb: "FFCBD5E1" } },
       bottom: { style: "medium", color: { argb: "FF0F172A" } },
@@ -132,7 +150,7 @@ export async function generateQuotationItemsTemplate() {
   // Enable AutoFilter on header row
   wsItems.autoFilter = {
     from: "A2",
-    to: "E2"
+    to: "H2"
   };
 
   // Add 300 empty entry rows with pre-applied validation, formatting, and formulas
@@ -146,16 +164,31 @@ export async function generateQuotationItemsTemplate() {
 
   for (let r = 3; r <= ROW_COUNT + 2; r++) {
     const row = wsItems.getRow(r);
-    row.height = 22;
+    row.height = 24;
 
-    const cellA = row.getCell(1);
-    const cellB = row.getCell(2);
-    const cellC = row.getCell(3);
-    const cellD = row.getCell(4);
-    const cellE = row.getCell(5);
+    const cellA = row.getCell(1); // S.No
+    const cellB = row.getCell(2); // Item Details
+    const cellC = row.getCell(3); // Zoho Description (auto-lookup, protected)
+    const cellD = row.getCell(4); // Quotation Description (editable)
+    const cellE = row.getCell(5); // Quantity
+    const cellF = row.getCell(6); // Rate
+    const cellG = row.getCell(7); // Tax
+    const cellH = row.getCell(8); // Amount
 
-    // Column A: Item Details dropdown
-    cellA.dataValidation = {
+    // Apply default fonts and light borders first
+    [cellA, cellB, cellC, cellD, cellE, cellF, cellG, cellH].forEach(c => {
+      c.font = { name: "Arial", size: 10 };
+      c.border = borderStyle;
+    });
+
+    // Column A: S.No (1..300, read-only)
+    cellA.value = r - 2;
+    cellA.alignment = { vertical: "middle", horizontal: "center" };
+    cellA.font = { name: "Arial", size: 9, color: { argb: "FF64748B" } };
+    cellA.protection = { locked: true };
+
+    // Column B: Item Details dropdown (editable)
+    cellB.dataValidation = {
       type: "list",
       allowBlank: true,
       formulae: [itemValidationFormula],
@@ -163,36 +196,63 @@ export async function generateQuotationItemsTemplate() {
       errorTitle: "Invalid Item Selection",
       error: "Please select an item from the dropdown list."
     };
-    cellA.alignment = { vertical: "middle", horizontal: "left" };
+    cellB.alignment = { vertical: "middle", horizontal: "left" };
+    cellB.protection = { locked: false };
 
-    // Column B: Quantity (Numeric, right aligned)
-    cellB.numFmt = "#,##0.##";
-    cellB.alignment = { vertical: "middle", horizontal: "right" };
+    // Column C: Zoho Description (auto-lookup by Item ID, protected)
+    const idExtractExpr = `SUBSTITUTE(TRIM(RIGHT(SUBSTITUTE(TRIM(B${r}),"(",REPT(" ",100)),100)),")","")`;
+    const lookupExpr = `INDEX('Item Reference'!$C$2:$C$${totalItemCount + 1},MATCH(${idExtractExpr},'Item Reference'!$B$2:$B$${totalItemCount + 1},0))`;
+    cellC.value = {
+      formula: `IF(B${r}="","",IFERROR(IF(${lookupExpr}="","",${lookupExpr}),""))`
+    };
+    cellC.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    cellC.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+    cellC.font = { name: "Arial", size: 9, color: { argb: "FF475569" } };
+    cellC.protection = { locked: true };
 
-    // Column C: Rate (Currency/Numeric, right aligned)
-    cellC.numFmt = "#,##0.00";
-    cellC.alignment = { vertical: "middle", horizontal: "right" };
+    // Column D: Quotation Description (editable override)
+    cellD.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    cellD.protection = { locked: false };
 
-    // Column D: Tax dropdown
-    cellD.dataValidation = {
+    // Column E: Quantity (Numeric, right aligned, editable)
+    cellE.numFmt = "#,##0.##";
+    cellE.alignment = { vertical: "middle", horizontal: "right" };
+    cellE.protection = { locked: false };
+
+    // Column F: Rate (Currency/Numeric, right aligned, editable)
+    cellF.numFmt = "#,##0.00";
+    cellF.alignment = { vertical: "middle", horizontal: "right" };
+    cellF.protection = { locked: false };
+
+    // Column G: Tax dropdown (editable)
+    cellG.dataValidation = {
       type: "list",
       allowBlank: true,
       formulae: [taxValidationFormula],
       showErrorMessage: false
     };
-    cellD.alignment = { vertical: "middle", horizontal: "right" };
+    cellG.alignment = { vertical: "middle", horizontal: "right" };
+    cellG.protection = { locked: false };
 
-    // Column E: Amount (Automatic calculation formula)
-    cellE.value = { formula: `IF(OR(ISBLANK(B${r}),ISBLANK(C${r})),"",B${r}*C${r})` };
-    cellE.numFmt = "#,##0.00";
-    cellE.alignment = { vertical: "middle", horizontal: "right" };
-
-    // Apply fonts and light borders
-    [cellA, cellB, cellC, cellD, cellE].forEach(c => {
-      c.font = { name: "Arial", size: 10 };
-      c.border = borderStyle;
-    });
+    // Column H: Amount (Automatic calculation formula, read-only)
+    cellH.value = { formula: `IF(OR(ISBLANK(E${r}),ISBLANK(F${r})),"",E${r}*F${r})` };
+    cellH.numFmt = "#,##0.00";
+    cellH.alignment = { vertical: "middle", horizontal: "right" };
+    cellH.protection = { locked: true };
   }
+
+  // Protect worksheet so Zoho Description, S.No, Amount, and headers cannot be accidentally edited
+  await wsItems.protect("", {
+    selectLockedCells: true,
+    selectUnlockedCells: true,
+    formatCells: true,
+    formatColumns: true,
+    formatRows: true,
+    insertRows: true,
+    deleteRows: true,
+    sort: true,
+    autoFilter: true
+  });
 
   const buffer = await wb.xlsx.writeBuffer();
   return {

@@ -317,6 +317,15 @@ export default function ExcelImportPreviewModal({
                           {row.sku && <span>• SKU: {row.sku}</span>}
                         </div>
 
+                        {row.description && (
+                          <div className="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-md px-2 py-1">
+                            <span className={`inline-block font-semibold mr-1.5 ${row.isCustomDescription ? "text-blue-600" : "text-slate-500"}`}>
+                              {row.isCustomDescription ? "[Custom]" : "[Zoho]"}
+                            </span>
+                            <span className="whitespace-pre-line line-clamp-2">{row.description}</span>
+                          </div>
+                        )}
+
                         {/* Error Messages */}
                         {row.errors?.length > 0 && (
                           <div className="mt-1.5 space-y-0.5">
