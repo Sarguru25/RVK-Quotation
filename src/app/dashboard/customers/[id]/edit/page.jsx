@@ -219,14 +219,23 @@ export default function EditCustomerPage({ params }) {
     phone: "",
     mobile: "",
     language_code: "en",
-    pan_no: "",
     currency_code: "SGD",
     payment_terms: "15",
     enable_portal: false,
+    registration_no: "",
+    remarks: "",
     tax_id: "",
     company_id: "",
     job_number_tag_option_id: "",
     market_segment_tag_option_id: "",
+    contact_persons: [{
+      salutation: "",
+      first_name: "",
+      last_name: "",
+      email: "",
+      phone: "",
+      mobile: ""
+    }],
     billing_address: {
       attention: "",
       country: "",
@@ -324,13 +333,39 @@ export default function EditCustomerPage({ params }) {
     }
   }
 
+  function handleAddContactPerson() {
+    setForm(prev => ({
+      ...prev,
+      contact_persons: [
+        ...prev.contact_persons,
+        { salutation: "", first_name: "", last_name: "", email: "", phone: "", mobile: "" }
+      ]
+    }));
+  }
+
+  function handleRemoveContactPerson(index) {
+    setForm(prev => ({
+      ...prev,
+      contact_persons: prev.contact_persons.filter((_, i) => i !== index)
+    }));
+  }
+
+  function handleContactPersonChange(index, field, value) {
+    setForm(prev => {
+      const updated = [...prev.contact_persons];
+      updated[index] = { ...updated[index], [field]: value };
+      return { ...prev, contact_persons: updated };
+    });
+  }
+
   useEffect(() => {
     async function fetchCustomer() {
       try {
         const res = await fetch(`/api/zoho/customers/${id}`);
         const data = await res.json();
-        if (data) {
-          const existingTags = data.tags || data.rawZohoData?.tags || [];
+        if (data && !data.error) {
+          const raw = data.rawZohoData || {};
+          const existingTags = data.tags || raw.tags || [];
           const existingJobTag = Array.isArray(existingTags)
             ? existingTags.find(t => t.tag_name === "Job Number" || t.tag_id === "2315070000000000333")
             : null;
@@ -344,27 +379,56 @@ export default function EditCustomerPage({ params }) {
           const initialMarketId = existingMarketTag?.tag_option_id ||
             MARKET_SEGMENT_FALLBACKS.find(f => f.label.toLowerCase() === (existingMarketTag?.tag_option_name || "").toLowerCase())?.value || "";
 
+          const customFields = data.custom_fields || raw.custom_fields || [];
+          const regField = Array.isArray(customFields)
+            ? customFields.find(f => f.customfield_id === "2315070000000071093" || f.label === "Registration No")
+            : null;
+          const registrationNo = regField?.value || data.cf_registration_no || raw.cf_registration_no || "";
+
+          const rawContacts = data.contact_persons || raw.contact_persons || [];
+          const contactPersons = Array.isArray(rawContacts) && rawContacts.length > 0
+            ? rawContacts.map(cp => ({
+                salutation: cp.salutation || "",
+                first_name: cp.first_name || "",
+                last_name: cp.last_name || "",
+                email: cp.email || "",
+                phone: cp.phone || "",
+                mobile: cp.mobile || "",
+              }))
+            : [{ salutation: "", first_name: "", last_name: "", email: "", phone: "", mobile: "" }];
+
+          const emptyAddr = { attention: "", country: "", address: "", street2: "", city: "", state: "", zip: "", phone: "", fax: "" };
+          const billing = { ...emptyAddr, ...(raw.billing_address || {}), ...(data.billing_address || {}) };
+          const shipping = { ...emptyAddr, ...(raw.shipping_address || {}), ...(data.shipping_address || {}) };
+
+          // Determine primary contact fields (fallback to primary contact_person if top-level is empty)
+          const primaryCp = Array.isArray(rawContacts) ? (rawContacts.find(c => c.is_primary_contact) || rawContacts[0]) : null;
+
           setForm({
-            customer_sub_type: data.customer_sub_type || "business",
-            salutation: data.salutation || "",
-            first_name: data.first_name || "",
-            last_name: data.last_name || "",
-            company_name: data.company_name || "",
-            contact_name: data.contact_name || "",
-            email: data.email || "",
-            phone: data.phone || "",
-            mobile: data.mobile || "",
-            language_code: data.language_code || "en",
-            pan_no: data.pan_no || "",
-            currency_code: data.currency_code || "SGD",
-            payment_terms: data.payment_terms !== undefined ? String(data.payment_terms) : "15",
-            enable_portal: data.enable_portal || false,
-            tax_id: data.tax_id || data.rawZohoData?.tax_id || "",
-            company_id: data.company_id || "",
+            customer_sub_type: data.customer_sub_type || raw.customer_sub_type || "business",
+            salutation: data.salutation || raw.salutation || primaryCp?.salutation || "",
+            first_name: data.first_name || raw.first_name || primaryCp?.first_name || "",
+            last_name: data.last_name || raw.last_name || primaryCp?.last_name || "",
+            company_name: data.company_name || raw.company_name || "",
+            contact_name: data.contact_name || data.customer_name || raw.contact_name || "",
+            email: data.email || raw.email || primaryCp?.email || "",
+            phone: data.phone || raw.phone || primaryCp?.phone || "",
+            mobile: data.mobile || raw.mobile || primaryCp?.mobile || "",
+            language_code: data.language_code || raw.language_code || "en",
+            currency_code: data.currency_code || raw.currency_code || "SGD",
+            payment_terms: (data.payment_terms !== undefined && data.payment_terms !== null)
+              ? String(data.payment_terms)
+              : (raw.payment_terms !== undefined && raw.payment_terms !== null ? String(raw.payment_terms) : "15"),
+            enable_portal: Boolean(data.is_portal_enabled ?? data.enable_portal ?? raw.is_portal_enabled),
+            registration_no: registrationNo,
+            remarks: data.notes ?? raw.notes ?? "",
+            tax_id: data.tax_id || raw.tax_id || "",
+            company_id: data.company_id || raw.company_id || "",
             job_number_tag_option_id: initialJobId,
             market_segment_tag_option_id: initialMarketId,
-            billing_address: data.billing_address || { attention: "", country: "", address: "", street2: "", city: "", state: "", zip: "", phone: "", fax: "" },
-            shipping_address: data.shipping_address || { attention: "", country: "", address: "", street2: "", city: "", state: "", zip: "", phone: "", fax: "" },
+            contact_persons: contactPersons,
+            billing_address: billing,
+            shipping_address: shipping,
           });
         }
       } catch (e) {
@@ -962,17 +1026,23 @@ export default function EditCustomerPage({ params }) {
                     </div>
                   </div>
                   <div className="flex items-center">
-                    <label className="w-48 text-sm font-medium text-gray-700 flex items-center gap-1">PAN <Info size={14} className="text-gray-400" /></label>
-                    <input type="text" name="pan_no" value={form.pan_no} onChange={handleChange} className="flex-1 max-w-sm bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors" />
+                    <label className="w-48 text-sm font-medium text-gray-700 flex items-center gap-1">Company ID <Info size={14} className="text-gray-400" /></label>
+                    <input type="text" name="company_id" value={form.company_id} onChange={handleChange} className="flex-1 max-w-sm bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors" />
                   </div>
                   <div className="flex items-center">
                     <label className="w-48 text-sm font-medium text-gray-700">Currency</label>
                     <div className="flex-1 max-w-sm relative">
                       <select name="currency_code" value={form.currency_code} onChange={handleChange} className="w-full appearance-none bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors">
                         <option value="SGD">SGD - Singapore Dollar</option>
-                        <option value="INR">INR - Indian Rupee</option>
                         <option value="USD">USD - US Dollar</option>
+                        <option value="INR">INR - Indian Rupee</option>
                         <option value="EUR">EUR - Euro</option>
+                        <option value="GBP">GBP - British Pound</option>
+                        <option value="MYR">MYR - Malaysian Ringgit</option>
+                        <option value="AED">AED - UAE Dirham</option>
+                        {form.currency_code && !["SGD", "USD", "INR", "EUR", "GBP", "MYR", "AED"].includes(form.currency_code) && (
+                          <option value={form.currency_code}>{form.currency_code}</option>
+                        )}
                       </select>
                       <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>
@@ -986,6 +1056,9 @@ export default function EditCustomerPage({ params }) {
                         <option value="30">Net 30</option>
                         <option value="45">Net 45</option>
                         <option value="60">Net 60</option>
+                        {form.payment_terms && !["100", "15", "30", "45", "60"].includes(form.payment_terms) && (
+                          <option value={form.payment_terms}>Net {form.payment_terms}</option>
+                        )}
                       </select>
                       <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>
@@ -997,6 +1070,124 @@ export default function EditCustomerPage({ params }) {
                       <span className="text-sm text-gray-700">Allow portal access for this customer</span>
                     </label>
                   </div>
+                </div>
+              )}
+
+              {activeTab === "custom" && (
+                <div className="max-w-2xl space-y-6">
+                  <div className="flex items-center">
+                    <label className="w-48 text-sm font-medium text-gray-700 flex items-center gap-1">
+                      Registration No
+                    </label>
+                    <input
+                      type="text"
+                      name="registration_no"
+                      value={form.registration_no}
+                      onChange={handleChange}
+                      className="flex-1 max-w-sm bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "remarks" && (
+                <div className="max-w-2xl space-y-6">
+                  <div className="flex items-start">
+                    <label className="w-48 text-sm font-medium text-gray-700 mt-2">Remarks</label>
+                    <textarea
+                      name="remarks"
+                      value={form.remarks}
+                      onChange={handleChange}
+                      rows="4"
+                      className="flex-1 max-w-sm bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors resize-none"
+                    ></textarea>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "contact_persons" && (
+                <div className="max-w-5xl space-y-4">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs text-gray-500 bg-gray-50 uppercase border-b border-gray-200">
+                        <tr>
+                          <th className="px-4 py-3 min-w-[120px]">Salutation</th>
+                          <th className="px-4 py-3 min-w-[150px]">First Name</th>
+                          <th className="px-4 py-3 min-w-[150px]">Last Name</th>
+                          <th className="px-4 py-3 min-w-[200px]">Email Address</th>
+                          <th className="px-4 py-3 min-w-[150px]">Work Phone</th>
+                          <th className="px-4 py-3 min-w-[150px]">Mobile</th>
+                          <th className="px-4 py-3 w-10"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.contact_persons.map((person, index) => (
+                          <tr key={index} className="border-b border-gray-100">
+                            <td className="p-2">
+                              <select 
+                                value={person.salutation} 
+                                onChange={(e) => handleContactPersonChange(index, "salutation", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              >
+                                <option value=""></option>
+                                <option value="Mr.">Mr.</option>
+                                <option value="Mrs.">Mrs.</option>
+                                <option value="Ms.">Ms.</option>
+                              </select>
+                            </td>
+                            <td className="p-2">
+                              <input 
+                                type="text" 
+                                value={person.first_name} 
+                                onChange={(e) => handleContactPersonChange(index, "first_name", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input 
+                                type="text" 
+                                value={person.last_name} 
+                                onChange={(e) => handleContactPersonChange(index, "last_name", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input 
+                                type="email" 
+                                value={person.email} 
+                                onChange={(e) => handleContactPersonChange(index, "email", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input 
+                                type="text" 
+                                value={person.phone} 
+                                onChange={(e) => handleContactPersonChange(index, "phone", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <input 
+                                type="text" 
+                                value={person.mobile} 
+                                onChange={(e) => handleContactPersonChange(index, "mobile", e.target.value)}
+                                className="w-full bg-white border border-gray-200 rounded px-2 py-1.5 focus:border-blue-500 outline-none"
+                              />
+                            </td>
+                            <td className="p-2 text-center">
+                              <button type="button" onClick={() => handleRemoveContactPerson(index)} className="text-red-400 hover:text-red-600">
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <button type="button" onClick={handleAddContactPerson} className="text-blue-600 flex items-center gap-1 text-sm font-medium hover:underline bg-blue-50 px-3 py-1.5 rounded-lg w-fit">
+                    + Add Contact Person
+                  </button>
                 </div>
               )}
 
@@ -1027,16 +1218,6 @@ export default function EditCustomerPage({ params }) {
                       />
                     </div>
                   </div>
-                </div>
-              )}
-
-              {["contact_persons", "custom", "remarks"].includes(activeTab) && (
-                <div className="py-12 flex flex-col items-center justify-center text-center">
-                  <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mb-4">
-                    <Info size={24} className="text-gray-400" />
-                  </div>
-                  <p className="text-gray-500 font-medium">{activeTab.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())} tab content goes here</p>
-                  <p className="text-gray-400 text-sm mt-1">This section is available in the extended API.</p>
                 </div>
               )}
               

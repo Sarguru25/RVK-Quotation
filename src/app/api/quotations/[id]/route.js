@@ -68,7 +68,7 @@ export async function PUT(req, { params }) {
       body.totalAmount = totalAmount;
     }
 
-    const updated = await Quotation.findByIdAndUpdate(params.id, { $set: body }, { new: true });
+    const updated = await Quotation.findByIdAndUpdate(params.id, { $set: body }, { returnDocument: 'after' });
     return NextResponse.json(updated);
   } catch (error) {
     return NextResponse.json({ message: "Error" }, { status: 500 });

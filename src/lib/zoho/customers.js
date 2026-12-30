@@ -1,5 +1,41 @@
 import { zohoFetch } from "./client";
 
+let cachedCurrencies = null;
+let currenciesFetchedAt = 0;
+
+/**
+ * Fetch all currencies configured in Zoho Books (cached for 10 minutes)
+ */
+export async function getCurrencies() {
+  const now = Date.now();
+  if (cachedCurrencies && now - currenciesFetchedAt < 10 * 60 * 1000) {
+    return cachedCurrencies;
+  }
+  try {
+    const data = await zohoFetch("/settings/currencies");
+    const list = data.currencies || [];
+    cachedCurrencies = list;
+    currenciesFetchedAt = now;
+    return list;
+  } catch (err) {
+    console.warn("Failed to fetch Zoho currencies:", err.message);
+    return cachedCurrencies || [];
+  }
+}
+
+/**
+ * Resolve a currency_code (e.g. "USD", "SGD") to its Zoho currency_id
+ */
+export async function getCurrencyIdByCode(currencyCode) {
+  if (!currencyCode) return null;
+  const code = String(currencyCode).trim().toUpperCase();
+  const currencies = await getCurrencies();
+  const match = currencies.find(
+    (c) => String(c.currency_code || "").trim().toUpperCase() === code
+  );
+  return match?.currency_id || null;
+}
+
 /**
  * Get all customers (contacts)
  */

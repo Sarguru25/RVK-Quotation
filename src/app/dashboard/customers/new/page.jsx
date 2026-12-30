@@ -942,9 +942,12 @@ export default function NewCustomerPage() {
                     <div className="flex-1 max-w-sm relative">
                       <select name="currency_code" value={form.currency_code} onChange={handleChange} className="w-full appearance-none bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-800 focus:outline-none focus:border-blue-500 transition-colors">
                         <option value="SGD">SGD - Singapore Dollar</option>
-                        <option value="INR">INR - Indian Rupee</option>
                         <option value="USD">USD - US Dollar</option>
+                        <option value="INR">INR - Indian Rupee</option>
                         <option value="EUR">EUR - Euro</option>
+                        <option value="GBP">GBP - British Pound</option>
+                        <option value="MYR">MYR - Malaysian Ringgit</option>
+                        <option value="AED">AED - UAE Dirham</option>
                       </select>
                       <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                     </div>

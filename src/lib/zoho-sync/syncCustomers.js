@@ -31,38 +31,53 @@ export async function syncCustomers(syncType = 'manual') {
     let failedCount = 0;
     
     if (contacts.length > 0) {
-      const bulkOps = contacts.map(contact => ({
-        updateOne: {
-          filter: { zoho_customer_id: contact.contact_id },
-          update: {
-            $set: {
-              customer_name: contact.contact_name,
-              company_name: contact.company_name,
-              email: contact.email,
-              phone: contact.phone,
-              mobile: contact.mobile,
-              gst_no: contact.gst_no,
-              tax_id: contact.tax_id,
-              tax_name: contact.tax_name,
-              tax_percentage: contact.tax_percentage,
-              billing_address: contact.billing_address,
-              shipping_address: contact.shipping_address,
-              contact_persons: contact.contact_persons || [],
-              currency_code: contact.currency_code,
-              payment_terms: contact.payment_terms,
-              status: contact.status,
-              website: contact.website,
-              notes: contact.notes,
-              tags: contact.tags || [],
-              created_time: contact.created_time ? new Date(contact.created_time) : null,
-              last_modified_time: contact.last_modified_time ? new Date(contact.last_modified_time) : null,
-              syncedAt: new Date(),
-              rawZohoData: contact
-            }
-          },
-          upsert: true
+      const bulkOps = contacts.map(contact => {
+        const updateFields = {
+          customer_name: contact.contact_name,
+          company_name: contact.company_name,
+          email: contact.email,
+          phone: contact.phone,
+          mobile: contact.mobile,
+          gst_no: contact.gst_no,
+          currency_code: contact.currency_code,
+          status: contact.status,
+          website: contact.website,
+          created_time: contact.created_time ? new Date(contact.created_time) : null,
+          last_modified_time: contact.last_modified_time ? new Date(contact.last_modified_time) : null,
+          syncedAt: new Date(),
+        };
+
+        // Zoho's GET /contacts list endpoint omits detail fields (addresses, contact_persons, tags, notes, tax_id).
+        // Only overwrite them when the Zoho response actually includes them so we never wipe saved details.
+        if (contact.tax_id !== undefined) updateFields.tax_id = contact.tax_id;
+        if (contact.tax_name !== undefined) updateFields.tax_name = contact.tax_name;
+        if (contact.tax_percentage !== undefined) updateFields.tax_percentage = contact.tax_percentage;
+        if (contact.payment_terms !== undefined) updateFields.payment_terms = contact.payment_terms;
+        if (contact.notes !== undefined) updateFields.notes = contact.notes;
+        if (contact.billing_address && Object.keys(contact.billing_address).length > 0) {
+          updateFields.billing_address = contact.billing_address;
         }
-      }));
+        if (contact.shipping_address && Object.keys(contact.shipping_address).length > 0) {
+          updateFields.shipping_address = contact.shipping_address;
+        }
+        if (Array.isArray(contact.contact_persons) && contact.contact_persons.length > 0) {
+          updateFields.contact_persons = contact.contact_persons;
+        }
+        if (Array.isArray(contact.tags) && contact.tags.length > 0) {
+          updateFields.tags = contact.tags;
+        }
+
+        return {
+          updateOne: {
+            filter: { zoho_customer_id: contact.contact_id },
+            update: {
+              $set: updateFields,
+              $setOnInsert: { rawZohoData: contact }
+            },
+            upsert: true
+          }
+        };
+      });
 
       // Execute bulk write
       const result = await Customer.bulkWrite(bulkOps);

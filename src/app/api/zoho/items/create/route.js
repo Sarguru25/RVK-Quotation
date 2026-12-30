@@ -184,7 +184,7 @@ export async function POST(req) {
               rawZohoData: createdItem,
             },
           },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
       } catch (dbErr) {
         console.warn("Failed to update local Item collection after create:", dbErr.message);

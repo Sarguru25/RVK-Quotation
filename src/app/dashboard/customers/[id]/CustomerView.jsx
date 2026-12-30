@@ -104,28 +104,34 @@ export default function CustomerView({ customer, customerId }) {
                 
                 <div className="mb-4">
                   <div className="text-xs text-gray-500 mb-1">Billing Address</div>
-                  {customer.billing_address && (customer.billing_address.address || customer.billing_address.city) ? (
+                  {customer.billing_address && ["attention", "address", "street2", "city", "state", "zip", "country", "phone"].some(k => customer.billing_address[k] && String(customer.billing_address[k]).trim() !== "") ? (
                     <p className="text-sm text-gray-800 leading-relaxed">
                       {customer.billing_address.attention && <>{customer.billing_address.attention}<br /></>}
                       {customer.billing_address.address && <>{customer.billing_address.address}<br /></>}
-                      {[customer.billing_address.city, customer.billing_address.state].filter(Boolean).join(", ")}<br />
+                      {customer.billing_address.street2 && <>{customer.billing_address.street2}<br /></>}
+                      {[customer.billing_address.city, customer.billing_address.state].filter(Boolean).join(", ")}
+                      {(customer.billing_address.city || customer.billing_address.state) && <br />}
                       {[customer.billing_address.zip, customer.billing_address.country].filter(Boolean).join(" ")}
+                      {customer.billing_address.phone && <><br /><span className="text-xs text-gray-500">Phone: {customer.billing_address.phone}</span></>}
                     </p>
                   ) : <p className="text-sm text-gray-400 italic">No billing address</p>}
                 </div>
 
                 <div className="mb-3">
                   <div className="text-xs text-gray-500 mb-1">Shipping Address</div>
-                  {customer.shipping_address && (customer.shipping_address.address || customer.shipping_address.city) ? (
+                  {customer.shipping_address && ["attention", "address", "street2", "city", "state", "zip", "country", "phone"].some(k => customer.shipping_address[k] && String(customer.shipping_address[k]).trim() !== "") ? (
                     <p className="text-sm text-gray-800 leading-relaxed">
                       {customer.shipping_address.attention && <>{customer.shipping_address.attention}<br /></>}
                       {customer.shipping_address.address && <>{customer.shipping_address.address}<br /></>}
-                      {[customer.shipping_address.city, customer.shipping_address.state].filter(Boolean).join(", ")}<br />
+                      {customer.shipping_address.street2 && <>{customer.shipping_address.street2}<br /></>}
+                      {[customer.shipping_address.city, customer.shipping_address.state].filter(Boolean).join(", ")}
+                      {(customer.shipping_address.city || customer.shipping_address.state) && <br />}
                       {[customer.shipping_address.zip, customer.shipping_address.country].filter(Boolean).join(" ")}
+                      {customer.shipping_address.phone && <><br /><span className="text-xs text-gray-500">Phone: {customer.shipping_address.phone}</span></>}
                     </p>
                   ) : <p className="text-sm text-gray-400 italic">No shipping address</p>}
                 </div>
-                <button className="text-xs text-blue-600 hover:underline">Add additional address</button>
+                <Link href={`/dashboard/customers/${customerId}/edit`} className="text-xs text-blue-600 hover:underline">Edit address</Link>
               </div>
 
               {/* OTHER DETAILS */}
